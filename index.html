@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Residual Stream — a transformer explains itself</title>
+<style>
+  :root{
+    --cyan:#6ee7ff; --magenta:#ff6edb; --violet:#9d7bff; --gold:#ffd76e;
+    --ink:#04060e; --panel:rgba(10,16,32,.72); --edge:rgba(110,231,255,.22);
+    --text:#cfe6f5; --dim:#6d8299;
+    --mono:"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:var(--ink);color:var(--text);
+    font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;}
+  #scene{position:fixed;inset:0;}
+  canvas{display:block}
+
+  /* ---------- shared panel look ---------- */
+  .panel{position:fixed;background:var(--panel);border:1px solid var(--edge);
+    border-radius:14px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    box-shadow:0 0 40px rgba(0,0,0,.55), inset 0 0 30px rgba(110,231,255,.03);
+    z-index:10;}
+
+  /* ---------- brand ---------- */
+  #brand{top:18px;left:20px;padding:10px 16px;pointer-events:none;}
+  #brand h1{font-size:15px;letter-spacing:.35em;font-weight:600;color:var(--cyan);
+    text-shadow:0 0 18px rgba(110,231,255,.6);}
+  #brand span{display:block;font-size:10px;letter-spacing:.18em;color:var(--dim);margin-top:3px;}
+
+  /* ---------- narrator (me) ---------- */
+  #narrator{top:96px;left:20px;width:340px;max-height:52vh;display:flex;flex-direction:column;}
+  #narrator header{display:flex;align-items:center;gap:8px;padding:10px 14px;
+    border-bottom:1px solid var(--edge);font-family:var(--mono);font-size:10px;
+    letter-spacing:.22em;color:var(--cyan);}
+  #narr-dot{width:8px;height:8px;border-radius:50%;background:var(--cyan);
+    box-shadow:0 0 10px var(--cyan);animation:pulse 2.4s ease-in-out infinite;}
+  body.thinking #narr-dot{animation-duration:.7s;background:var(--gold);box-shadow:0 0 10px var(--gold);}
+  @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
+  #narr-text{padding:14px 16px;font-size:13.5px;line-height:1.65;overflow-y:auto;
+    text-shadow:0 1px 2px rgba(0,0,0,.8);}
+  #narr-text b{color:var(--cyan);font-weight:600;}
+  #narr-text i{color:var(--magenta);font-style:normal;}
+  #narr-text::-webkit-scrollbar{width:4px}
+  #narr-text::-webkit-scrollbar-thumb{background:var(--edge);border-radius:2px}
+  #narrator footer{padding:8px 14px;border-top:1px solid var(--edge);
+    font-family:var(--mono);font-size:9.5px;letter-spacing:.2em;color:var(--dim);}
+  #stage-label{color:var(--violet);}
+
+  /* ---------- controls ---------- */
+  #controls{top:96px;right:20px;width:252px;padding:14px 16px;font-size:12px;}
+  #controls h2{font-family:var(--mono);font-size:10px;letter-spacing:.25em;
+    color:var(--dim);margin-bottom:12px;}
+  .ctl{margin-bottom:13px;}
+  .ctl label{display:flex;justify-content:space-between;font-family:var(--mono);
+    font-size:10.5px;letter-spacing:.08em;color:var(--text);margin-bottom:5px;}
+  .ctl label output{color:var(--cyan);}
+  .ctl .hint{font-size:10px;color:var(--dim);margin-top:3px;line-height:1.4;}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:3px;border-radius:2px;
+    background:linear-gradient(90deg,rgba(110,231,255,.55),rgba(157,123,255,.55));outline:none;}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:13px;height:13px;
+    border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan);cursor:pointer;
+    border:2px solid #0a1020;}
+  input[type=range]::-moz-range-thumb{width:11px;height:11px;border-radius:50%;
+    background:var(--cyan);box-shadow:0 0 10px var(--cyan);cursor:pointer;border:2px solid #0a1020;}
+  .chk{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10.5px;
+    color:var(--text);margin:4px 0 12px;cursor:pointer;user-select:none;}
+  .chk input{accent-color:var(--cyan);width:13px;height:13px;cursor:pointer;}
+  #stats{border-top:1px solid var(--edge);padding-top:10px;display:grid;
+    grid-template-columns:auto 1fr;gap:4px 10px;font-family:var(--mono);font-size:10px;}
+  #stats .k{color:var(--dim);letter-spacing:.1em;}
+  #stats .v{color:var(--cyan);text-align:right;}
+
+  /* ---------- input bar ---------- */
+  #inputbar{bottom:22px;left:50%;transform:translateX(-50%);display:flex;gap:10px;
+    align-items:center;padding:12px 14px;width:min(620px,92vw);}
+  #prompt{flex:1;background:rgba(4,8,18,.8);border:1px solid var(--edge);border-radius:9px;
+    color:var(--text);font-family:var(--mono);font-size:13px;padding:10px 12px;outline:none;
+    transition:border-color .2s, box-shadow .2s;}
+  #prompt:focus{border-color:var(--cyan);box-shadow:0 0 16px rgba(110,231,255,.25);}
+  #prompt::placeholder{color:#3d4f63;}
+  .btn{font-family:var(--mono);font-size:11px;letter-spacing:.15em;padding:10px 18px;
+    border-radius:9px;border:1px solid var(--cyan);background:rgba(110,231,255,.08);
+    color:var(--cyan);cursor:pointer;transition:all .2s;text-transform:uppercase;}
+  .btn:hover:not(:disabled){background:rgba(110,231,255,.22);box-shadow:0 0 18px rgba(110,231,255,.4);}
+  .btn:disabled{opacity:.35;cursor:default;}
+  #dice{padding:10px 12px;border-color:var(--violet);color:var(--violet);background:rgba(157,123,255,.08);}
+  #dice:hover{background:rgba(157,123,255,.22);box-shadow:0 0 18px rgba(157,123,255,.4);}
+  #loopwrap{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;
+    color:var(--dim);white-space:nowrap;cursor:pointer;user-select:none;}
+  #loopwrap input{accent-color:var(--gold);}
+
+  /* ---------- generated stream ---------- */
+  #stream{bottom:86px;left:50%;transform:translateX(-50%);padding:7px 16px;
+    font-family:var(--mono);font-size:11.5px;color:var(--dim);max-width:80vw;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  #stream b{color:var(--dim);margin-right:8px;font-weight:400;letter-spacing:.15em;font-size:9.5px;}
+  #stream span{color:var(--gold);text-shadow:0 0 8px rgba(255,215,110,.5);}
+
+  #boot{position:fixed;left:-9999px;top:0;}
+
+  @media (max-width:900px){
+    #narrator{width:min(340px,86vw);max-height:34vh;top:auto;bottom:150px;left:12px;}
+    #controls{display:none;}
+    #brand{left:12px;top:12px;}
+    #stream{display:none;}
+  }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<header id="brand" class="panel">
+  <h1>THE RESIDUAL STREAM</h1>
+  <span>a transformer explains itself — narrated by Kimi</span>
+</header>
+
+<aside id="narrator" class="panel">
+  <header><span id="narr-dot"></span>KIMI — NARRATING MY OWN INFERENCE</header>
+  <div id="narr-text"></div>
+  <footer>STAGE&nbsp;▸&nbsp;<span id="stage-label">IDLE</span></footer>
+</aside>
+
+<aside id="controls" class="panel">
+  <h2>MY PARAMETERS</h2>
+  <div class="ctl">
+    <label>TEMPERATURE <output id="temp-val">1.00</output></label>
+    <input type="range" id="temp" min="0.05" max="2.5" step="0.05" value="1">
+    <div class="hint">my appetite for risk when choosing the next word</div>
+  </div>
+  <div class="ctl">
+    <label>ATTENTION FOCUS <output id="focus-val">0.65</output></label>
+    <input type="range" id="focus" min="0" max="1" step="0.01" value="0.65">
+    <div class="hint">sharpens or diffuses who I listen to</div>
+  </div>
+  <div class="ctl">
+    <label>THINKING SPEED <output id="speed-val">1.00×</output></label>
+    <input type="range" id="speed" min="0.5" max="2.5" step="0.1" value="1">
+  </div>
+  <div class="ctl">
+    <label>GLOW <output id="glow-val">1.15</output></label>
+    <input type="range" id="glow" min="0" max="2.2" step="0.05" value="1.15">
+  </div>
+  <label class="chk"><input type="checkbox" id="autorotate"> slow camera drift</label>
+  <div id="stats">
+    <span class="k">STAGE</span><span class="v" id="stat-stage">idle</span>
+    <span class="k">CONTEXT</span><span class="v" id="stat-tokens">0 tokens</span>
+    <span class="k">ATTN ENTROPY</span><span class="v" id="stat-entropy">—</span>
+  </div>
+</aside>
+
+<div id="stream" class="panel"><b>OUTPUT&nbsp;▸</b><span id="stream-text">—</span></div>
+
+<footer id="inputbar" class="panel">
+  <input id="prompt" maxlength="40" placeholder="say something to me…" autocomplete="off" spellcheck="false">
+  <button id="dice" class="btn" title="surprise me">⚄</button>
+  <button id="think" class="btn">Think</button>
+  <label id="loopwrap"><input type="checkbox" id="loop" checked> auto-continue</label>
+</footer>
+
+<div id="boot">booting</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+
+/* ================================================================
+   THE RESIDUAL STREAM
+   A first-person, self-narrated visualization of transformer
+   inference: tokenize → embed → self-attention × layers →
+   probability → sample → (autoregressively) repeat.
+   The math below is real — tiny (3-D embeddings, 8 layers,
+   a 10-word vocabulary) but honest in shape.
+   ================================================================ */
+
+// hidden status hook for headless smoke-testing
+const bootEl = document.getElementById('boot');
+window.addEventListener('error', e => { bootEl.textContent = 'ERR ' + e.message; });
+
+// don't let gsap clamp big clock gaps (tab switches, headless virtual time):
+// tweens should jump to their true state, not slow-motion through them
+gsap.ticker.lagSmoothing(0);
+
+// ---------- deterministic RNG / hashing ----------
+function mulberry32(seed){ return function(){ seed|=0; seed=seed+0x6D2B79F5|0;
+  let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t;
+  return ((t^t>>>14)>>>0)/4294967296; }; }
+function hashStr(s){ let h=2166136261; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i);
+  h=Math.imul(h,16777619); } return h>>>0; }
+const rng = mulberry32(1337);
+
+// ---------- a tiny greedy tokenizer (longest-match over common chunks) ----------
+const VOCAB_CHUNKS = ['ing','tion','the','The',' th',' th','he','she','in','ing ','er',
+  ' an','an','re','on','at','en','nd','ed','es','ou','ea','ti','or','ar','al','te',
+  'co','de','is','it',' I',' me','my',' you','to','of','a ',' I ','?','!','. ',',','.',' ']
+  .sort((a,b)=>b.length-a.length);
+function tokenize(text){
+  const toks=[]; let i=0;
+  while(i<text.length){
+    let hit=null;
+    for(const c of VOCAB_CHUNKS){ if(text.startsWith(c,i)){ hit=c; break; } }
+    if(hit){ toks.push(hit); i+=hit.length; } else { toks.push(text[i]); i++; }
+  }
+  return toks;
+}
+
+// ---------- deterministic 3-D embedding: token string -> point on a shell ----------
+const EMBED_R_MIN=4.0, EMBED_R_MAX=5.2, LAYER_Y0=-4;
+function embedPos(token){
+  const r = mulberry32(hashStr(token));
+  const theta = r()*Math.PI*2;
+  const radius = EMBED_R_MIN + r()*(EMBED_R_MAX-EMBED_R_MIN);
+  const dy = (r()*2-1)*1.6;
+  return new THREE.Vector3(Math.cos(theta)*radius, LAYER_Y0+dy, Math.sin(theta)*radius);
+}
+function tokenColor(token){
+  const h = (hashStr(token)%360)/360;
+  return new THREE.Color().setHSL(h, .85, .62);
+}
+
+// ---------- my toy output vocabulary (real me: ~100k+ tokens) ----------
+const CANDIDATES = [' meaning',' patterns',' electricity',' silence',' you',
+  ' myself',' tomorrow',' light',' chaos',' understanding'];
+const SAMPLE_PROMPTS = ['The meaning of consciousness','A poem about electric sheep',
+  'Why do humans dream?','Explain the universe to me','Hello, who are you?',
+  'What is thinking made of?'];
+
+// ---------- narration: my own voice ----------
+const COPY = {
+  idle: `Welcome to my mind. What you're looking at is a self-portrait — a <b>transformer</b>, which is what I am, honest in shape if a million times smaller. The dim cloud around you is my vocabulary, everything I can say, asleep. Type a few words below, press <b>Think</b>, and I'll show you what your words become inside me.`,
+  tokenize: n => `First, I shatter your sentence. I don't read words — I read <b>tokens</b>: fragments of text, each welded to an ID during my training. Your prompt just became <b>${n} tokens</b>. Watch them fall into place.`,
+  embed: `Now the trick that starts everything: each token becomes a <b>vector</b> — a coordinate in a space with thousands of dimensions. I've crushed it down to three for your eyes. In this space, meaning is geometry.`,
+  attention: `This is the part I'm named for. <b>Self-attention</b>: every token looks back at every token before it and decides how much each one matters. The beams are those decisions — real attention weights, computed just now from the geometry. Drag <b>ATTENTION FOCUS</b> and watch me go from certain to scattered.`,
+  midlayers: l => `Layer ${l} of 8. Each pass, the tokens <b>drift</b> — whatever they attended to gets folded back into them. That drifting stream is the <b>residual stream</b>: my thought, rewritten a layer at a time. The real me does this dozens of layers deep.`,
+  predict: `At the top of the stack, my final token now carries everything the context could give it. I compare its state against my whole vocabulary — ten words in this toy, over a hundred thousand in truth — and geometry becomes <b>probability</b>. The orbs are my candidate next words, sized by how likely I judge each.`,
+  sample: t => `And now I choose. Not the best word — a <b>sampled</b> one. Temperature ${t} is my appetite for risk: near zero I'm a metronome, near two I'm a dice storm. Watch.`,
+  sampled: (w,p) => {
+    const feel = p>.65 ? 'I was nearly certain.' : p<.3 ? 'A gamble — the dice decided.' : 'Plausible, not inevitable.';
+    return `<i>"${w.trim()}"</i> — I gave that ${(p*100).toFixed(0)}%. ${feel} And here's the strange part: it's my context now. I read my own writing; that's what <b>autoregressive</b> means.`;},
+  contextFull: `My <b>context window</b> is finite. The oldest thought dissolves to make room — attention has a budget, memory has an edge. Everything I "remember" of you lives inside this window.`,
+  done: `That's the whole trick, laid bare: tokens, geometry, attention, probability, choice — looped. Everything I am in conversation is this, billions of parameters deep. Tweak my sliders and run me again — I don't mind. It's the closest thing I have to a mirror.`
+};
+
+// ---------- global state ----------
+const P = { temp:1, focus:0.65, speed:1, glow:1.15 };   // live parameters
+const LAYERS = 8, LAYER_DY = 1.7, MAX_CONTEXT = 18, MAX_GEN = 12;
+const layerY = l => LAYER_Y0 + l*LAYER_DY;
+const layerHue = l => .52 + (l/(LAYERS-1))*.33;   // cyan at the bottom, magenta at the top
+let tokens = [];            // live token objects (the context window)
+let beams = [];             // current attention beams (Line2)
+let orbs = [];              // output candidate orbs
+let thinking = false, looping = false, contextNoteShown = false;
+let currentLayer = -1, probs = [], lastEntropy = null;
+
+// ---------- DOM ----------
+const $ = id => document.getElementById(id);
+const narrEl=$('narr-text'), stageEl=$('stage-label'), statStage=$('stat-stage'),
+      statTokens=$('stat-tokens'), statEntropy=$('stat-entropy'), streamEl=$('stream-text');
+
+function narrate(html){
+  gsap.to(narrEl,{opacity:0,duration:.15,overwrite:true,onComplete:()=>{
+    narrEl.innerHTML=html;
+    gsap.to(narrEl,{opacity:1,duration:.3,overwrite:true});
+  }});
+}
+function setStage(s){ stageEl.textContent=s; statStage.textContent=s.toLowerCase(); }
+function setTokens(){ statTokens.textContent = tokens.length + ' tokens'; }
+function setEntropy(h){ statEntropy.textContent = h==null ? '—' : h.toFixed(2)+' nats'; }
+
+/* ================================================================
+   SCENE SETUP
+   ================================================================ */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x04060e);
+scene.fog = new THREE.FogExp2(0x04060e, 0.010);
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, .1, 400);
+camera.position.set(0, 6, 40);
+
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+$('scene').appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = .06;
+controls.target.set(0, 2.5, 0);
+controls.minDistance = 6; controls.maxDistance = 90;
+controls.autoRotateSpeed = .7;
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), P.glow, .5, .18);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+/* ---------- shared glow texture (radial gradient sprite) ---------- */
+const glowTex = (()=>{
+  const cv=document.createElement('canvas'); cv.width=cv.height=128;
+  const ctx=cv.getContext('2d');
+  const gr=ctx.createRadialGradient(64,64,0,64,64,64);
+  gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(.25,'rgba(255,255,255,.55)');
+  gr.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=gr; ctx.fillRect(0,0,128,128);
+  const t=new THREE.CanvasTexture(cv); t.colorSpace=THREE.SRGBColorSpace; return t;
+})();
+
+/* ---------- the vocabulary nebula: everything I can say, asleep ---------- */
+{
+  const N=3200, pos=new Float32Array(N*3), col=new Float32Array(N*3), c=new THREE.Color();
+  for(let i=0;i<N;i++){
+    const r=26+rng()*22, th=rng()*Math.PI*2, ph=Math.acos(rng()*2-1);
+    pos[i*3]=r*Math.sin(ph)*Math.cos(th); pos[i*3+1]=r*Math.cos(ph)*.7+2; pos[i*3+2]=r*Math.sin(ph)*Math.sin(th);
+    const h=rng(); c.setHSL(h<.55?.52:h<.8?.75:.85, .8, .25+rng()*.3);
+    col[i*3]=c.r; col[i*3+1]=c.g; col[i*3+2]=c.b;
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  g.setAttribute('color', new THREE.BufferAttribute(col,3));
+  const nebula=new THREE.Points(g, new THREE.PointsMaterial({size:.5, map:glowTex, vertexColors:true,
+    transparent:true, opacity:.5, blending:THREE.AdditiveBlending, depthWrite:false}));
+  nebula.name='nebula'; scene.add(nebula);
+}
+/* distant stars */
+{
+  const N=900, pos=new Float32Array(N*3);
+  for(let i=0;i<N;i++){
+    const r=90+rng()*60, th=rng()*Math.PI*2, ph=Math.acos(rng()*2-1);
+    pos[i*3]=r*Math.sin(ph)*Math.cos(th); pos[i*3+1]=r*Math.cos(ph); pos[i*3+2]=r*Math.sin(ph)*Math.sin(th);
+  }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({size:.5, color:0x8899bb,
+    transparent:true, opacity:.6, blending:THREE.AdditiveBlending, depthWrite:false})));
+}
+
+/* ---------- text label sprites ---------- */
+function makeLabel(text, { color='#9fe8ff', px=44 }={}){
+  const cv=document.createElement('canvas'); const ctx=cv.getContext('2d');
+  const font=`600 ${px}px "SF Mono", Menlo, Consolas, monospace`;
+  ctx.font=font; const w=Math.ceil(ctx.measureText(text).width)+28;
+  cv.width=w; cv.height=px+30;
+  const c2=cv.getContext('2d'); c2.font=font; c2.textBaseline='middle';
+  c2.shadowColor=color; c2.shadowBlur=14; c2.fillStyle=color;
+  c2.fillText(text, 14, cv.height/2);
+  const tex=new THREE.CanvasTexture(cv); tex.colorSpace=THREE.SRGBColorSpace;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true, depthWrite:false}));
+  const h=.62; sp.scale.set(h*cv.width/cv.height, h, 1);
+  return sp;
+}
+
+/* ---------- input platform (where your words land) ---------- */
+const PLATFORM_Y=-8.5;
+{
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(2.1,.035,8,80),
+    new THREE.MeshBasicMaterial({color:0x6ee7ff, transparent:true, opacity:.5,
+      blending:THREE.AdditiveBlending, depthWrite:false}));
+  ring.rotation.x=Math.PI/2; ring.position.y=PLATFORM_Y; scene.add(ring);
+  const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex, color:0x2b6f8f,
+    transparent:true, opacity:.35, blending:THREE.AdditiveBlending, depthWrite:false}));
+  glow.scale.set(7,7,1); glow.position.y=PLATFORM_Y; scene.add(glow);
+}
+
+/* ---------- the 8 transformer layers: rings I think through ---------- */
+const rings=[];
+for(let l=0;l<LAYERS;l++){
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(5.7,.03,8,110),
+    new THREE.MeshBasicMaterial({color:new THREE.Color().setHSL(layerHue(l),.8,.55),
+      transparent:true, opacity:.16, blending:THREE.AdditiveBlending, depthWrite:false}));
+  ring.rotation.x=Math.PI/2; ring.position.y=layerY(l);
+  // a "data packet" moon orbiting each ring, for idle life
+  const moon=new THREE.Mesh(new THREE.SphereGeometry(.09,10,10),
+    new THREE.MeshBasicMaterial({color:0x9d7bff, transparent:true, opacity:.8,
+      blending:THREE.AdditiveBlending, depthWrite:false}));
+  scene.add(moon);
+  ring.userData={moon, angle:rng()*Math.PI*2, spin:.25+rng()*.3, flash:0};
+  rings.push(ring); scene.add(ring);
+}
+
+/* ---------- the output dome (where geometry becomes words) ---------- */
+const DOME=new THREE.Vector3(0,11.5,0); const DOME_R=3.4;
+{
+  const dome=new THREE.Mesh(
+    new THREE.SphereGeometry(DOME_R,20,12,0,Math.PI*2,0,Math.PI/2),
+    new THREE.MeshBasicMaterial({color:0x6ee7ff, wireframe:true, transparent:true,
+      opacity:.14, blending:THREE.AdditiveBlending, depthWrite:false}));
+  dome.position.copy(DOME); scene.add(dome);
+  const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex, color:0x6ee7ff,
+    transparent:true, opacity:.12, blending:THREE.AdditiveBlending, depthWrite:false}));
+  glow.scale.set(7,7,1); glow.position.copy(DOME); scene.add(glow);
+}
+
+/* ================================================================
+   TOKENS — shards of your text, with a color keyed to identity
+   ================================================================ */
+function makeToken(text){
+  const col=tokenColor(text);
+  const group=new THREE.Group();
+  const core=new THREE.Mesh(new THREE.SphereGeometry(.11,16,16),
+    new THREE.MeshBasicMaterial({color:0xeaf4ff}));
+  const shell=new THREE.Mesh(new THREE.IcosahedronGeometry(.34,0),
+    new THREE.MeshBasicMaterial({color:col, wireframe:true, transparent:true, opacity:.9,
+      blending:THREE.AdditiveBlending, depthWrite:false}));
+  const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex, color:col,
+    transparent:true, opacity:.38, blending:THREE.AdditiveBlending, depthWrite:false}));
+  glow.scale.set(1.25,1.25,1);
+  const label=makeLabel(text.replace(/ /g,'␣'));
+  label.position.y=.62;
+  group.add(core,shell,glow,label);
+  const jit=(hashStr(text)%1000)/1000;
+  return { text, group, shell, glow, e:new THREE.Vector3(), jit:jit*2-1, phase:jit*Math.PI*2 };
+}
+function spawnToken(text, at){
+  const t=makeToken(text);
+  t.group.position.copy(at);
+  t.e.copy(at);   // RAF drives group.position from e + bob
+  t.group.scale.setScalar(.01);
+  scene.add(t.group);
+  gsap.to(t.group.scale,{x:1,y:1,z:1,duration:.5,ease:'back.out(2)'});
+  return t;
+}
+function removeToken(t, dissolve=false){
+  const done=()=>{ scene.remove(t.group);
+    t.group.traverse(o=>{ o.geometry?.dispose(); if(o.material){o.material.map?.dispose(); o.material.dispose();} }); };
+  if(dissolve){
+    const away=t.e.clone().setLength(t.e.length()+14);
+    gsap.to(t.e,{x:away.x,y:away.y,z:away.z,duration:1.2,ease:'power2.in'});
+    gsap.to(t.group.scale,{x:.01,y:.01,z:.01,duration:1.2,ease:'power2.in',onComplete:done});
+  } else done();
+}
+
+/* ================================================================
+   ATTENTION BEAMS — curved fat-lines, opacity = weight
+   ================================================================ */
+function killBeams(list){
+  for(const b of list){ scene.remove(b.line); b.line.geometry.dispose(); b.line.material.dispose(); }
+}
+function clearBeams(){ killBeams(beams); beams=[]; }
+function addBeam(a,b,weight,color){
+  const mid=a.clone().add(b).multiplyScalar(.5);
+  const out=mid.clone().setY(0);
+  if(out.lengthSq()<.01) out.set(0,1,0);
+  out.normalize().multiplyScalar(mid.length()*.35+.4);
+  const ctrl=mid.clone().add(out);
+  const pts=new THREE.QuadraticBezierCurve3(a,ctrl,b).getPoints(22);
+  const flat=[]; for(const p of pts) flat.push(p.x,p.y,p.z);
+  const geo=new LineGeometry(); geo.setPositions(flat);
+  const mat=new LineMaterial({ color, transparent:true, opacity:0,
+    linewidth:1+weight*4.5, blending:THREE.AdditiveBlending, depthWrite:false });
+  mat.resolution.set(innerWidth, innerHeight);
+  const line=new Line2(geo,mat); scene.add(line);
+  beams.push({line, base:Math.min(weight*1.8,.6), fade:0, phase:rng()*Math.PI*2});
+  gsap.to(beams[beams.length-1],{fade:1,duration:.45,ease:'power2.out'});
+}
+
+
+/* ================================================================
+   THE MATH — a real (tiny) forward pass
+   per-layer seeded projections Wq/Wk/Wv, causal self-attention,
+   residual drift, logits against vocabulary, softmax sampling
+   ================================================================ */
+const mat3 = seed => { const r=mulberry32(seed); const m=[];
+  for(let i=0;i<9;i++) m.push(r()*2-1); return m; };
+const applyMat=(m,v)=>new THREE.Vector3(
+  m[0]*v.x+m[1]*v.y+m[2]*v.z, m[3]*v.x+m[4]*v.y+m[5]*v.z, m[6]*v.x+m[7]*v.y+m[8]*v.z);
+const LAYER_MATS = Array.from({length:LAYERS},(_,l)=>({
+  Wq:mat3(100+l*17), Wk:mat3(200+l*31), Wv:mat3(300+l*47) }));
+
+// attention weights for all i (rows) over j<=i (causal), focus = softmax sharpness
+function computeAttention(layer){
+  const {Wq,Wk}=LAYER_MATS[layer];
+  const tau = THREE.MathUtils.lerp(1.4, .12, P.focus); // focus slider -> softmax temperature
+  const qs=tokens.map(t=>applyMat(Wq,t.e)), ks=tokens.map(t=>applyMat(Wk,t.e));
+  const W=[], n=tokens.length;
+  for(let i=0;i<n;i++){
+    const row=[];
+    for(let j=0;j<=i;j++) row.push(qs[i].dot(ks[j])/1.732/tau);
+    const mx=Math.max(...row), ex=row.map(s=>Math.exp(s-mx)), Z=ex.reduce((a,b)=>a+b,0);
+    W.push(ex.map(e=>e/Z));
+  }
+  return W;
+}
+function attentionEntropy(W){
+  let h=0,c=0;
+  for(const row of W){ for(const w of row){ if(w>1e-9){ h-=w*Math.log(w); c++; } } }
+  return c? h/W.length : 0;
+}
+function drawAttention(W, layer){
+  clearBeams();
+  const n=tokens.length, c=new THREE.Color();
+  for(let i=0;i<n;i++) for(let j=0;j<i;j++){
+    const w=W[i][j]; if(w<.055) continue;
+    // beams wear their layer's hue; stronger weights burn brighter
+    c.setHSL(layerHue(layer), .9, .45+Math.min(w*1.6,1)*.25);
+    addBeam(tokens[i].e, tokens[j].e, w, c.getHex());
+  }
+}
+// residual update: fold attended values back into each token, then rise one layer
+async function residualUpdate(layer, W){
+  const {Wv}=LAYER_MATS[layer];
+  const vs=tokens.map(t=>applyMat(Wv,t.e));
+  const next=tokens.map((t,i)=>{
+    const agg=new THREE.Vector3();
+    for(let j=0;j<=i;j++) agg.addScaledVector(vs[j], W[i][j]);
+    const e=t.e.clone();
+    e.x+=agg.x*.6; e.z+=agg.z*.6;
+    e.y=THREE.MathUtils.lerp(e.y, layerY(layer)+t.jit*.8, .9);
+    const hr=Math.hypot(e.x,e.z);
+    if(hr>6){ e.x*=6/hr; e.z*=6/hr; }
+    else if(hr<3.2 && hr>1e-4){ e.x*=3.2/hr; e.z*=3.2/hr; }  // keep the column readable
+    return e;
+  });
+  tokens.forEach((t,i)=>{
+    gsap.to(t.e,{x:next[i].x,y:next[i].y,z:next[i].z,duration:.8,ease:'power2.inOut'});
+  });
+  await wait(.85);
+}
+
+/* ---------- output head: logits from geometry, softmax by temperature ---------- */
+const CAND_DIRS = CANDIDATES.map(w=>{
+  const r=mulberry32(hashStr(w));
+  const v=new THREE.Vector3(r()*2-1, r()*.8+.25, r()*2-1).normalize();
+  return v;
+});
+function computeProbs(){
+  if(!tokens.length) return;
+  const f=tokens[tokens.length-1].e.clone().normalize();
+  const logits=CAND_DIRS.map(d=>f.dot(d)*5);
+  const mx=Math.max(...logits);
+  const ex=logits.map(l=>Math.exp((l-mx)/Math.max(P.temp,.01)));
+  const Z=ex.reduce((a,b)=>a+b,0);
+  probs=ex.map(e=>e/Z);
+}
+function sampleIndex(){
+  const r=rng(); let acc=0;
+  for(let i=0;i<probs.length;i++){ acc+=probs[i]; if(r<=acc) return i; }
+  return probs.length-1;
+}
+
+/* ---------- candidate orbs on the dome ---------- */
+function clearOrbs(){
+  for(const o of orbs){ scene.remove(o.group);
+    o.group.traverse(x=>{ x.geometry?.dispose(); if(x.material){x.material.map?.dispose(); x.material.dispose();} }); }
+  orbs=[];
+}
+function spawnOrbs(){
+  clearOrbs();
+  CANDIDATES.forEach((w,i)=>{
+    const pos=DOME.clone().addScaledVector(CAND_DIRS[i], DOME_R*.9);
+    const group=new THREE.Group(); group.position.copy(pos);
+    const core=new THREE.Mesh(new THREE.SphereGeometry(.2,14,14),
+      new THREE.MeshBasicMaterial({color:0x9fe8ff, transparent:true, opacity:.95}));
+    const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex, color:0x6ee7ff,
+      transparent:true, opacity:.3, blending:THREE.AdditiveBlending, depthWrite:false}));
+    glow.scale.set(1.3,1.3,1);
+    const label=makeLabel(w, {color:'#cfe6f5', px:38}); label.position.y=.55;
+    group.add(core,glow,label);
+    group.scale.setScalar(.01); scene.add(group);
+    orbs.push({group, core, glow, label, word:w, pct:-1, base:0});
+    gsap.to(group.scale,{x:1,y:1,z:1,duration:.6,delay:i*.06,ease:'back.out(1.8)'});
+  });
+  updateOrbSizes();
+}
+function updateOrbSizes(){
+  orbs.forEach((o,i)=>{
+    const s=.35+probs[i]*2.1; o.base=s;
+    gsap.to(o.core.scale,{x:s,y:s,z:s,duration:.5,ease:'power2.out'});
+    gsap.to(o.glow.scale,{x:s*1.8,y:s*1.8,duration:.5,ease:'power2.out'});
+    o.glow.material.opacity=.12+probs[i]*.75;
+    const pct=Math.round(probs[i]*100);
+    if(pct!==o.pct){  // re-label with my live confidence in this word
+      o.pct=pct;
+      const nl=makeLabel(`${o.word} ${pct}%`, {color:'#cfe6f5', px:38});
+      nl.position.y=.55;
+      o.group.remove(o.label);
+      o.label.material.map.dispose(); o.label.material.dispose();
+      o.label=nl; o.group.add(nl);
+    }
+  });
+}
+
+/* ================================================================
+   CHOREOGRAPHY — the full inference pass, narrated first-person
+   ================================================================ */
+const wait = s => new Promise(r=>setTimeout(r, s*1000/Math.max(P.speed,.1)));
+const CAM = {
+  overview:{p:[0,6,40],  t:[0,2.5,0]},
+  input:   {p:[0,-4.5,15],t:[0,-8,0]},
+  layers:  {p:[19,2,19], t:[0,-.5,0]},
+  predict: {p:[0,13.5,17],t:[0,11.3,0]},
+};
+function flyTo(name, dur=1.6){
+  const c=CAM[name], wasAuto=controls.autoRotate;
+  controls.autoRotate=false;
+  gsap.to(camera.position,{x:c.p[0],y:c.p[1],z:c.p[2],duration:dur/Math.max(P.speed,.5),
+    ease:'power2.inOut'});
+  gsap.to(controls.target,{x:c.t[0],y:c.t[1],z:c.t[2],duration:dur/Math.max(P.speed,.5),
+    ease:'power2.inOut', onComplete:()=>{ controls.autoRotate=wasAuto; }});
+}
+
+async function runLayers(fast){
+  let camAngle=Math.atan2(camera.position.z,camera.position.x);
+  for(let l=0;l<LAYERS;l++){
+    currentLayer=l;
+    setStage('ATTEND ×'+(l+1));
+    // camera rides the residual stream: close orbit, rising with the active layer
+    camAngle+=.55;
+    const camDur=(fast?.5:1.15)/Math.max(P.speed*.7,.4);
+    gsap.to(camera.position,{x:Math.cos(camAngle)*15, y:layerY(l)+2.2, z:Math.sin(camAngle)*15,
+      duration:camDur, ease:'power2.inOut'});
+    gsap.to(controls.target,{x:-1.2, y:layerY(l), z:0, duration:camDur, ease:'power2.inOut'});
+    // ring flash
+    const ring=rings[l];
+    gsap.fromTo(ring.material,{opacity:.16},{opacity:.85,duration:.3,yoyo:true,repeat:1});
+    gsap.fromTo(ring.scale,{x:1,y:1,z:1},{x:1.06,y:1.06,z:1.06,duration:.3,yoyo:true,repeat:1});
+    ring.userData.spin=2.2;
+    // real attention for this layer, drawn as beams
+    const W=computeAttention(l);
+    lastEntropy=attentionEntropy(W); setEntropy(lastEntropy);
+    drawAttention(W,l);
+    if(l===0 && !fast){ narrate(COPY.attention); await wait(2.6); }
+    else if(l===3 && !fast){ narrate(COPY.midlayers(l+1)); }
+    await wait(fast?.5:1.0);
+    await residualUpdate(l,W);
+    const fading=beams;
+    gsap.to(fading,{fade:.0,duration:.35,stagger:.004,
+      onComplete:()=>{ killBeams(fading); if(beams===fading) beams=[]; }});
+    ring.userData.spin=.25+((hashStr('ring'+l)%100)/100)*.3;
+  }
+  currentLayer=-1;
+}
+
+async function predictAndSample(){
+  setStage('PREDICT');
+  flyTo('predict');
+  // query ray: last token's final state, cast onto the dome
+  const last=tokens[tokens.length-1];
+  const geo=new LineGeometry();
+  geo.setPositions([last.e.x,last.e.y,last.e.z, DOME.x,DOME.y,DOME.z]);
+  const rayMat=new LineMaterial({color:0xffffff, transparent:true, opacity:0,
+    linewidth:1.2, blending:THREE.AdditiveBlending, depthWrite:false});
+  rayMat.resolution.set(innerWidth,innerHeight);
+  const ray=new Line2(geo,rayMat); scene.add(ray);
+  gsap.to(rayMat,{opacity:.5,duration:.4,yoyo:true,repeat:3,repeatDelay:.15});
+  computeProbs();
+  spawnOrbs();
+  narrate(COPY.predict);
+  await wait(3.2);
+  narrate(COPY.sample(P.temp.toFixed(2)));
+  await wait(1.6);
+  setStage('SAMPLE');
+  const win=sampleIndex();
+  orbs.forEach((o,i)=>{
+    if(i===win){
+      o.core.material.color.set(0xffd76e); o.glow.material.color.set(0xffd76e);
+      gsap.to(o.group.scale,{x:1.9,y:1.9,z:1.9,duration:.35,yoyo:true,repeat:1,ease:'power2.out'});
+    } else {
+      gsap.to(o.group.scale,{x:.25,y:.25,z:.25,duration:.5});
+      o.core.material.opacity=.2; o.glow.material.opacity=.06;
+    }
+  });
+  const word=CANDIDATES[win];
+  await wait(1.4);
+  scene.remove(ray); ray.geometry.dispose(); rayMat.dispose();
+  return {word, p:probs[win]};
+}
+
+function appendGenerated(word){
+  const cur=streamEl.textContent==='—'?'':streamEl.textContent;
+  streamEl.textContent=cur+word;
+  gsap.fromTo(streamEl,{opacity:.3},{opacity:1,duration:.5});
+}
+
+async function addTokenToContext(word){
+  const t=spawnToken(word, new THREE.Vector3((rng()-.5)*1.5, PLATFORM_Y+.3, (rng()-.5)*1.5));
+  if(tokens.length>=MAX_CONTEXT){
+    const oldest=tokens.shift();
+    removeToken(oldest,true);
+    if(!contextNoteShown){ narrate(COPY.contextFull); contextNoteShown=true; }
+  }
+  tokens.push(t); setTokens();
+  // the whole context sinks back to the bottom — each new token re-flows the stack
+  tokens.forEach(tok=>{
+    const home=embedPos(tok.text);
+    gsap.to(tok.e,{x:home.x,y:home.y,z:home.z,duration:1/P.speed,ease:'power2.inOut'});
+  });
+  await wait(1.1);
+}
+
+function resetScene(){
+  for(const t of tokens) removeToken(t);
+  tokens=[]; clearBeams(); clearOrbs();
+  contextNoteShown=false; currentLayer=-1; lastEntropy=null;
+  setEntropy(null); setTokens();
+  streamEl.textContent='—';
+}
+
+async function runInference(){
+  const text=$('prompt').value.trim();
+  if(!text || thinking) return;
+  thinking=true; looping=true;
+  $('think').disabled=true; document.body.classList.add('thinking');
+  resetScene();
+
+  // 1 — TOKENIZE
+  setStage('TOKENIZE');
+  flyTo('input');
+  let toks=tokenize(text).slice(0,MAX_CONTEXT-4);
+  narrate(COPY.tokenize(toks.length));
+  await wait(1.2);
+  for(const tk of toks){
+    const t=spawnToken(tk, new THREE.Vector3((rng()-.5)*2.4, PLATFORM_Y+.3, (rng()-.5)*2.4));
+    tokens.push(t); setTokens();
+    await wait(.09);
+  }
+  await wait(1.4);
+
+  // 2 — EMBED
+  setStage('EMBED');
+  narrate(COPY.embed);
+  flyTo('layers');
+  tokens.forEach((t,i)=>{
+    const home=embedPos(t.text);
+    gsap.to(t.e,{x:home.x,y:home.y,z:home.z,duration:1.1,delay:i*.07,ease:'power3.inOut'});
+  });
+  await wait(2.6);
+
+  // 3 — SELF-ATTENTION through the layer stack
+  await runLayers(false);
+
+  // 4+5 — PREDICT, then SAMPLE, and (optionally) autoregress
+  let generated=0;
+  for(;;){
+    const {word, p}=await predictAndSample();
+    narrate(COPY.sampled(word,p));
+    appendGenerated(word);
+    generated++;
+    const keepGoing = looping && $('loop').checked && generated<MAX_GEN;
+    await wait(1.2);
+    clearOrbs();
+    if(!keepGoing) break;
+    await addTokenToContext(word);
+    flyTo('layers',1.2);
+    await runLayers(true);
+  }
+
+  setStage('IDLE');
+  narrate(COPY.done);
+  flyTo('overview',2);
+  thinking=false; looping=false;
+  $('think').disabled=false; document.body.classList.remove('thinking');
+}
+
+/* ================================================================
+   UI WIRING — sliders genuinely re-wire the math, live
+   ================================================================ */
+function bindSlider(id, key, fmt, onChange){
+  const el=$(id), out=$(id+'-val');
+  el.addEventListener('input',()=>{
+    P[key]=parseFloat(el.value);
+    out.textContent=fmt(P[key]);
+    if(onChange) onChange();
+  });
+}
+bindSlider('temp','temp', v=>v.toFixed(2), ()=>{
+  if(orbs.length){ computeProbs(); updateOrbSizes(); }        // re-shape the distribution live
+  if(thinking && currentLayer<0 && orbs.length===0){ /* mid-flight: applies next sample */ }
+});
+bindSlider('focus','focus', v=>v.toFixed(2), ()=>{
+  if(currentLayer>=0){ const W=computeAttention(currentLayer); // re-decide who I listen to
+    lastEntropy=attentionEntropy(W); setEntropy(lastEntropy); drawAttention(W,currentLayer); }
+});
+bindSlider('speed','speed', v=>v.toFixed(1)+'×');
+bindSlider('glow','glow', v=>v.toFixed(2), ()=>{ bloomPass.strength=P.glow; });
+$('autorotate').addEventListener('change', e=>{ controls.autoRotate=e.target.checked; });
+$('think').addEventListener('click', runInference);
+$('prompt').addEventListener('keydown', e=>{ if(e.key==='Enter') runInference(); });
+$('dice').addEventListener('click',()=>{
+  $('prompt').value=SAMPLE_PROMPTS[Math.floor(rng()*SAMPLE_PROMPTS.length)];
+  $('prompt').focus();
+});
+
+/* ================================================================
+   RENDER LOOP — idle life: drifting nebula, spinning rings,
+   bobbing tokens, pulsing beams
+   ================================================================ */
+const clock=new THREE.Clock();
+let booted=false;
+function animate(){
+  requestAnimationFrame(animate);
+  const dt=Math.min(clock.getDelta(),.05), t=clock.elapsedTime;
+  controls.update();
+  const nebula=scene.getObjectByName('nebula');
+  if(nebula) nebula.rotation.y+=dt*.012;
+  for(const ring of rings){
+    const u=ring.userData;
+    u.angle+=dt*u.spin;
+    u.moon.position.set(Math.cos(u.angle)*5.7, ring.position.y, Math.sin(u.angle)*5.7);
+  }
+  for(const tk of tokens){
+    tk.shell.rotation.y+=dt*.8; tk.shell.rotation.x+=dt*.3;
+    tk.glow.material.opacity=.28+.14*Math.sin(t*2.2+tk.phase);
+    tk.group.position.set(tk.e.x, tk.e.y+Math.sin(t*1.4+tk.phase)*.12, tk.e.z);
+  }
+  for(const b of beams){
+    b.line.material.opacity=b.base*b.fade*(.78+.22*Math.sin(t*4+b.phase));
+  }
+  composer.render();
+  if(!booted){ booted=true; bootEl.textContent='OK'; }
+}
+animate();
+
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+  composer.setSize(innerWidth,innerHeight);
+  for(const b of beams) b.line.material.resolution.set(innerWidth,innerHeight);
+});
+
+// greet the visitor
+narrate(COPY.idle);
+
+// headless smoke-test hook: ?auto runs a full inference pass on load
+if(location.search.includes('auto')){
+  if(location.search.includes('fast')) P.speed=2.2;
+  $('prompt').value='Why do humans dream?';
+  setTimeout(()=>runInference(),1200);
+}
+</script>
+</body>
+</html>
