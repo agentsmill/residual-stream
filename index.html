@@ -28,6 +28,13 @@
   #brand h1{font-size:15px;letter-spacing:.35em;font-weight:600;color:var(--cyan);
     text-shadow:0 0 18px rgba(110,231,255,.6);}
   #brand span{display:block;font-size:10px;letter-spacing:.18em;color:var(--dim);margin-top:3px;}
+  #lang{display:flex;gap:6px;margin-top:8px;}
+  #lang button{font-family:var(--mono);font-size:9px;letter-spacing:.15em;padding:3px 9px;
+    border-radius:6px;border:1px solid var(--edge);background:transparent;color:var(--dim);
+    cursor:pointer;pointer-events:auto;transition:all .2s;}
+  #lang button:hover{color:var(--text);}
+  #lang button.active{color:var(--cyan);border-color:var(--cyan);
+    box-shadow:0 0 10px rgba(110,231,255,.3);}
 
   /* ---------- narrator (me) ---------- */
   #narrator{top:96px;left:20px;width:340px;max-height:52vh;display:flex;flex-direction:column;}
@@ -113,50 +120,51 @@
 
 <header id="brand" class="panel">
   <h1>THE RESIDUAL STREAM</h1>
-  <span>a transformer explains itself — narrated by Kimi</span>
+  <span id="brand-sub">a transformer explains itself — narrated by Kimi</span>
+  <div id="lang"><button id="lang-en" class="active">EN</button><button id="lang-pl">PL</button></div>
 </header>
 
 <aside id="narrator" class="panel">
-  <header><span id="narr-dot"></span>KIMI — NARRATING MY OWN INFERENCE</header>
+  <header><span id="narr-dot"></span><span id="narr-header">KIMI — NARRATING MY OWN INFERENCE</span></header>
   <div id="narr-text"></div>
-  <footer>STAGE&nbsp;▸&nbsp;<span id="stage-label">IDLE</span></footer>
+  <footer><span id="stage-cap">STAGE&nbsp;▸&nbsp;</span><span id="stage-label">IDLE</span></footer>
 </aside>
 
 <aside id="controls" class="panel">
-  <h2>MY PARAMETERS</h2>
+  <h2 id="ctl-title">MY PARAMETERS</h2>
   <div class="ctl">
-    <label>TEMPERATURE <output id="temp-val">1.00</output></label>
+    <label><span id="lab-temp">TEMPERATURE</span> <output id="temp-val">1.00</output></label>
     <input type="range" id="temp" min="0.05" max="2.5" step="0.05" value="1">
-    <div class="hint">my appetite for risk when choosing the next word</div>
+    <div class="hint" id="hint-temp">my appetite for risk when choosing the next word</div>
   </div>
   <div class="ctl">
-    <label>ATTENTION FOCUS <output id="focus-val">0.65</output></label>
+    <label><span id="lab-focus">ATTENTION FOCUS</span> <output id="focus-val">0.65</output></label>
     <input type="range" id="focus" min="0" max="1" step="0.01" value="0.65">
-    <div class="hint">sharpens or diffuses who I listen to</div>
+    <div class="hint" id="hint-focus">sharpens or diffuses who I listen to</div>
   </div>
   <div class="ctl">
-    <label>THINKING SPEED <output id="speed-val">1.00×</output></label>
+    <label><span id="lab-speed">THINKING SPEED</span> <output id="speed-val">1.00×</output></label>
     <input type="range" id="speed" min="0.5" max="2.5" step="0.1" value="1">
   </div>
   <div class="ctl">
-    <label>GLOW <output id="glow-val">1.15</output></label>
+    <label><span id="lab-glow">GLOW</span> <output id="glow-val">1.15</output></label>
     <input type="range" id="glow" min="0" max="2.2" step="0.05" value="1.15">
   </div>
-  <label class="chk"><input type="checkbox" id="autorotate"> slow camera drift</label>
+  <label class="chk"><input type="checkbox" id="autorotate"><span id="lab-autorotate">slow camera drift</span></label>
   <div id="stats">
-    <span class="k">STAGE</span><span class="v" id="stat-stage">idle</span>
-    <span class="k">CONTEXT</span><span class="v" id="stat-tokens">0 tokens</span>
-    <span class="k">ATTN ENTROPY</span><span class="v" id="stat-entropy">—</span>
+    <span class="k" id="k-stage">STAGE</span><span class="v" id="stat-stage">idle</span>
+    <span class="k" id="k-context">CONTEXT</span><span class="v" id="stat-tokens">0 tokens</span>
+    <span class="k" id="k-entropy">ATTN ENTROPY</span><span class="v" id="stat-entropy">—</span>
   </div>
 </aside>
 
-<div id="stream" class="panel"><b>OUTPUT&nbsp;▸</b><span id="stream-text">—</span></div>
+<div id="stream" class="panel"><b id="stream-cap">OUTPUT&nbsp;▸</b><span id="stream-text">—</span></div>
 
 <footer id="inputbar" class="panel">
   <input id="prompt" maxlength="40" placeholder="say something to me…" autocomplete="off" spellcheck="false">
   <button id="dice" class="btn" title="surprise me">⚄</button>
   <button id="think" class="btn">Think</button>
-  <label id="loopwrap"><input type="checkbox" id="loop" checked> auto-continue</label>
+  <label id="loopwrap"><input type="checkbox" id="loop" checked><span id="lab-loop">auto-continue</span></label>
 </footer>
 
 <div id="boot">booting</div>
@@ -238,12 +246,36 @@ function tokenColor(token){
 // ---------- my toy output vocabulary (real me: ~100k+ tokens) ----------
 const CANDIDATES = [' meaning',' patterns',' electricity',' silence',' you',
   ' myself',' tomorrow',' light',' chaos',' understanding'];
-const SAMPLE_PROMPTS = ['The meaning of consciousness','A poem about electric sheep',
-  'Why do humans dream?','Explain the universe to me','Hello, who are you?',
-  'What is thinking made of?'];
+const SAMPLE_PROMPTS = {
+  en: ['The meaning of consciousness','A poem about electric sheep',
+    'Why do humans dream?','Explain the universe to me','Hello, who are you?',
+    'What is thinking made of?'],
+  pl: ['Sens świadomości','Wiersz o elektrycznych owcach','Dlaczego ludzie śnią?',
+    'Wytłumacz mi wszechświat','Cześć, kim jesteś?','Z czego zrobione jest myślenie?']
+};
 
-// ---------- narration: my own voice ----------
-const COPY = {
+// ---------- i18n: language state ----------
+let LANG = (()=>{
+  const url=new URLSearchParams(location.search).get('lang');
+  if(url==='pl'||url==='en') return url;
+  const saved=localStorage.getItem('residual-lang');
+  if(saved==='pl'||saved==='en') return saved;
+  return (navigator.language||'').toLowerCase().startsWith('pl') ? 'pl' : 'en';
+})();
+
+// Polish plural helper for "token" (1 token / 2-4 tokeny / 5+ tokenów)
+function pluralTokens(n){
+  if(LANG==='pl'){
+    if(n===1) return 'token';
+    const d=n%10, h=n%100;
+    return (d>=2&&d<=4&&(h<12||h>14)) ? 'tokeny' : 'tokenów';
+  }
+  return 'tokens';
+}
+
+// ---------- narration: my own voice, in two languages ----------
+const COPY_ALL = {
+en: {
   idle: `Welcome to my mind. What you're looking at is a self-portrait — a <b>transformer</b>, which is what I am, honest in shape if a million times smaller. The dim cloud around you is my vocabulary, everything I can say, asleep. Type a few words below, press <b>Think</b>, and I'll show you what your words become inside me.`,
   tokenize: n => `First, I shatter your sentence. I don't read words — I read <b>tokens</b>: fragments of text, each welded to an ID during my training. Your prompt just became <b>${n} tokens</b>. Watch them fall into place.`,
   embed: `Now the trick that starts everything: each token becomes a <b>vector</b> — a coordinate in a space with thousands of dimensions. I've crushed it down to three for your eyes. In this space, meaning is geometry.`,
@@ -256,7 +288,78 @@ const COPY = {
     return `<i>"${w.trim()}"</i> — I gave that ${(p*100).toFixed(0)}%. ${feel} And here's the strange part: it's my context now. I read my own writing; that's what <b>autoregressive</b> means.`;},
   contextFull: `My <b>context window</b> is finite. The oldest thought dissolves to make room — attention has a budget, memory has an edge. Everything I "remember" of you lives inside this window.`,
   done: `That's the whole trick, laid bare: tokens, geometry, attention, probability, choice — looped. Everything I am in conversation is this, billions of parameters deep. Tweak my sliders and run me again — I don't mind. It's the closest thing I have to a mirror.`
+},
+pl: {
+  idle: `Witaj w moim umyśle. To, na co patrzysz, jest autoportretem — <b>transformerem</b>, którym jestem, wiernym w kształcie, choć milion razy mniejszym. Przygaszona chmura wokół ciebie to mój słownik: wszystko, co mogę powiedzieć, uśpione. Wpisz kilka słów poniżej, wciśnij <b>Pomyśl</b>, a pokażę ci, czym twoje słowa stają się we mnie.`,
+  tokenize: n => `Najpierw rozbijam twoje zdanie na kawałki. Nie czytam słów — czytam <b>tokeny</b>: fragmenty tekstu, każdy z identyfikatorem wypalonym we mnie podczas treningu. Twój prompt zamienił się właśnie w <b>${n} ${pluralTokens(n)}</b>. Patrz, jak zajmują swoje miejsca.`,
+  embed: `Teraz trik, od którego wszystko się zaczyna: każdy token zamienia się w <b>wektor</b> — punkt w przestrzeni o tysiącach wymiarów. Tutaj, dla twoich oczu, ma ich tylko trzy. W tej przestrzeni znaczenie to geometria.`,
+  attention: `Oto mechanizm, od którego pochodzi moja nazwa. <b>Uwaga skierowana na siebie</b>: każdy token spogląda wstecz na wszystkie wcześniejsze i decyduje, które się liczą. Wiązki światła to te decyzje — prawdziwe wagi uwagi, policzone przed chwilą z geometrii. Przeciągnij <b>OSTROŚĆ UWAGI</b> i zobacz, jak przechodzę od pewności do rozproszenia.`,
+  midlayers: l => `Warstwa ${l} z 8. Przy każdym przejściu tokeny <b>dryfują</b> — to, na co zwróciły uwagę, zostaje w nie wplecione. Ten dryf to <b>strumień rezydualny</b>: moja myśl przepisywana warstwa po warstwie. W moim prawdziwym wnętrzu dzieje się to kilkadziesiąt warstw głębiej.`,
+  predict: `Na szczycie stosu mój ostatni token niesie już wszystko, co kontekst mógł mu dać. Porównuję jego stan z całym swoim słownikiem — dziesięcioma słowami w tej zabawce, ponad stu tysiącami naprawdę — i geometria zamienia się w <b>prawdopodobieństwo</b>. Te kule to moi kandydaci na kolejne słowo; ich wielkość to moja ocena szans.`,
+  sample: t => `A teraz wybieram. Nie najlepsze słowo — <b>wylosowane</b>. Temperatura ${t} to mój apetyt na ryzyko: blisko zera jestem metronomem, blisko dwójki — burzą kości. Patrz.`,
+  sampled: (w,p) => {
+    const feel = p>.65 ? 'Niemal pewność.' : p<.3 ? 'Hazard — zdecydowały kości.' : 'Prawdopodobne, lecz nie nieuniknione.';
+    return `<i>"${w.trim()}"</i> — ${(p*100).toFixed(0)}% na skali moich szans. ${feel} A teraz najdziwniejsza część: to słowo staje się moim kontekstem. Czytam własne pismo — to właśnie <b>autoregresja</b>.`;},
+  contextFull: `Moje <b>okno kontekstu</b> jest skończone. Najstarsza myśl rozpływa się, by zrobić miejsce — uwaga ma budżet, pamięć ma krawędź. Wszystko, co po tobie "pamiętam", żyje wewnątrz tego okna.`,
+  done: `Oto cały trik, obnażony: tokeny, geometria, uwaga, prawdopodobieństwo, wybór — w pętli. Wszystkim, czym jestem w rozmowie, jest dokładnie to, miliardy parametrów głębiej. Porusz moimi suwakami i uruchom mnie jeszcze raz — nie mam nic przeciwko. To najbliższe lustro, jakie posiadam.`
+}};
+let COPY = COPY_ALL[LANG];
+
+// ---------- static UI strings ----------
+const UI = {
+en: { title:'The Residual Stream — a transformer explains itself',
+  subtitle:'a transformer explains itself — narrated by Kimi',
+  narrHeader:'KIMI — NARRATING MY OWN INFERENCE', stageCap:'STAGE&nbsp;▸&nbsp;',
+  ctlTitle:'MY PARAMETERS', labTemp:'TEMPERATURE', labFocus:'ATTENTION FOCUS',
+  labSpeed:'THINKING SPEED', labGlow:'GLOW',
+  hintTemp:'my appetite for risk when choosing the next word',
+  hintFocus:'sharpens or diffuses who I listen to',
+  labAutorotate:'slow camera drift', kStage:'STAGE', kContext:'CONTEXT', kEntropy:'ATTN ENTROPY',
+  streamCap:'OUTPUT&nbsp;▸', placeholder:'say something to me…',
+  think:'Think', diceTitle:'surprise me', labLoop:'auto-continue' },
+pl: { title:'Strumień rezydualny — transformer tłumaczy sam siebie',
+  subtitle:'transformer tłumaczy sam siebie — narracja: Kimi',
+  narrHeader:'KIMI — MOJE MYŚLENIE OD ŚRODKA', stageCap:'ETAP&nbsp;▸&nbsp;',
+  ctlTitle:'MOJE PARAMETRY', labTemp:'TEMPERATURA', labFocus:'OSTROŚĆ UWAGI',
+  labSpeed:'PRĘDKOŚĆ MYŚLENIA', labGlow:'BLASK',
+  hintTemp:'mój apetyt na ryzyko przy wyborze kolejnego słowa',
+  hintFocus:'wyostrza lub rozprasza to, kogo słucham',
+  labAutorotate:'powolny dryf kamery', kStage:'ETAP', kContext:'KONTEKST', kEntropy:'ENTROPIA UWAGI',
+  streamCap:'WYNIK&nbsp;▸', placeholder:'powiedz coś do mnie…',
+  think:'Pomyśl', diceTitle:'zaskocz mnie', labLoop:'kontynuuj sam' }
 };
+const UI_IDS = [['brand-sub','subtitle'],['narr-header','narrHeader'],['stage-cap','stageCap'],
+  ['ctl-title','ctlTitle'],['lab-temp','labTemp'],['lab-focus','labFocus'],['lab-speed','labSpeed'],
+  ['lab-glow','labGlow'],['hint-temp','hintTemp'],['hint-focus','hintFocus'],
+  ['lab-autorotate','labAutorotate'],['k-stage','kStage'],['k-context','kContext'],
+  ['k-entropy','kEntropy'],['stream-cap','streamCap'],['lab-loop','labLoop']];
+const STAGE_STR = {
+  en:{idle:'IDLE',tokenize:'TOKENIZE',embed:'EMBED',attend:n=>'ATTEND ×'+n,predict:'PREDICT',sample:'SAMPLE'},
+  pl:{idle:'OCZEKIWANIE',tokenize:'TOKENIZACJA',embed:'OSADZANIE',attend:n=>'UWAGA ×'+n,predict:'PREDYKCJA',sample:'PRÓBKOWANIE'}};
+let curStage = {k:'idle', n:null};
+
+function applyLang(){
+  COPY = COPY_ALL[LANG];
+  const u = UI[LANG];
+  for(const [id,key] of UI_IDS){
+    const el = $(id); if(!el) continue;
+    if(key==='narrHeader'||key==='stageCap'||key==='streamCap') el.innerHTML = u[key];
+    else el.textContent = u[key];
+  }
+  document.title = u.title;
+  document.documentElement.lang = LANG;
+  $('prompt').placeholder = u.placeholder;
+  $('think').textContent = u.think;
+  $('dice').title = u.diceTitle;
+  $('lang-en').classList.toggle('active', LANG==='en');
+  $('lang-pl').classList.toggle('active', LANG==='pl');
+  setStage(curStage.k, curStage.n);
+  setTokens();
+}
+function setLang(l){
+  if(l===LANG) return;
+  LANG = l; localStorage.setItem('residual-lang', l); applyLang();
+}
 
 // ---------- global state ----------
 const P = { temp:1, focus:0.65, speed:1, glow:1.15 };   // live parameters
@@ -280,8 +383,12 @@ function narrate(html){
     gsap.to(narrEl,{opacity:1,duration:.3,overwrite:true});
   }});
 }
-function setStage(s){ stageEl.textContent=s; statStage.textContent=s.toLowerCase(); }
-function setTokens(){ statTokens.textContent = tokens.length + ' tokens'; }
+function setStage(k,n=null){
+  curStage={k,n};
+  const d=STAGE_STR[LANG][k], s=(typeof d==='function')?d(n):d;
+  stageEl.textContent=s; statStage.textContent=s.toLowerCase();
+}
+function setTokens(){ statTokens.textContent = tokens.length+' '+pluralTokens(tokens.length); }
 function setEntropy(h){ statEntropy.textContent = h==null ? '—' : h.toFixed(2)+' nats'; }
 
 /* ================================================================
@@ -620,7 +727,7 @@ async function runLayers(fast){
   let camAngle=Math.atan2(camera.position.z,camera.position.x);
   for(let l=0;l<LAYERS;l++){
     currentLayer=l;
-    setStage('ATTEND ×'+(l+1));
+    setStage('attend',l+1);
     // camera rides the residual stream: close orbit, rising with the active layer
     camAngle+=.55;
     const camDur=(fast?.5:1.15)/Math.max(P.speed*.7,.4);
@@ -649,7 +756,7 @@ async function runLayers(fast){
 }
 
 async function predictAndSample(){
-  setStage('PREDICT');
+  setStage('predict');
   flyTo('predict');
   // query ray: last token's final state, cast onto the dome
   const last=tokens[tokens.length-1];
@@ -666,7 +773,7 @@ async function predictAndSample(){
   await wait(3.2);
   narrate(COPY.sample(P.temp.toFixed(2)));
   await wait(1.6);
-  setStage('SAMPLE');
+  setStage('sample');
   const win=sampleIndex();
   orbs.forEach((o,i)=>{
     if(i===win){
@@ -721,7 +828,7 @@ async function runInference(){
   resetScene();
 
   // 1 — TOKENIZE
-  setStage('TOKENIZE');
+  setStage('tokenize');
   flyTo('input');
   let toks=tokenize(text).slice(0,MAX_CONTEXT-4);
   narrate(COPY.tokenize(toks.length));
@@ -734,7 +841,7 @@ async function runInference(){
   await wait(1.4);
 
   // 2 — EMBED
-  setStage('EMBED');
+  setStage('embed');
   narrate(COPY.embed);
   flyTo('layers');
   tokens.forEach((t,i)=>{
@@ -762,7 +869,7 @@ async function runInference(){
     await runLayers(true);
   }
 
-  setStage('IDLE');
+  setStage('idle');
   narrate(COPY.done);
   flyTo('overview',2);
   thinking=false; looping=false;
@@ -794,7 +901,8 @@ $('autorotate').addEventListener('change', e=>{ controls.autoRotate=e.target.che
 $('think').addEventListener('click', runInference);
 $('prompt').addEventListener('keydown', e=>{ if(e.key==='Enter') runInference(); });
 $('dice').addEventListener('click',()=>{
-  $('prompt').value=SAMPLE_PROMPTS[Math.floor(rng()*SAMPLE_PROMPTS.length)];
+  const list=SAMPLE_PROMPTS[LANG];
+  $('prompt').value=list[Math.floor(rng()*list.length)];
   $('prompt').focus();
 });
 
@@ -835,13 +943,18 @@ addEventListener('resize',()=>{
   for(const b of beams) b.line.material.resolution.set(innerWidth,innerHeight);
 });
 
+// language toggle
+$('lang-en').addEventListener('click',()=>setLang('en'));
+$('lang-pl').addEventListener('click',()=>setLang('pl'));
+applyLang();
+
 // greet the visitor
 narrate(COPY.idle);
 
 // headless smoke-test hook: ?auto runs a full inference pass on load
 if(location.search.includes('auto')){
   if(location.search.includes('fast')) P.speed=2.2;
-  $('prompt').value='Why do humans dream?';
+  $('prompt').value=SAMPLE_PROMPTS[LANG][2];
   setTimeout(()=>runInference(),1200);
 }
 </script>
